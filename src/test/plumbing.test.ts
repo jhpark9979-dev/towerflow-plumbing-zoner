@@ -1,0 +1,24 @@
+import { describe, it, expect } from "vitest";
+import { compute, unitLoads, DEFAULT_FIXTURES, lpm } from "../lib/plumbing";
+
+const base = { totalFloors: 29, startFloor: 4, floorHeight: 2.9, unitsPerFloor: 11, fu: 10, dfu: 12, maxPressure: 0.45, maxVelocity: 1.8, drain: "single" as const };
+
+describe("plumbing", () => {
+  it("default fixture loads", () => {
+    expect(unitLoads(DEFAULT_FIXTURES["59"])).toEqual({ fu: 10, dfu: 12 });
+    expect(unitLoads(DEFAULT_FIXTURES["84"])).toEqual({ fu: 12, dfu: 15 });
+  });
+  it("hunter approx", () => { expect(lpm(110)).toBe(171); expect(lpm(1430)).toBe(683); });
+  it("default zoning and sizes", () => {
+    const r = compute(base);
+    expect(r.typical).toBe(26);
+    expect(r.unsplit).toBeCloseTo(0.739, 2);
+    expect(r.zones.map((z) => [z.top, z.bottom])).toEqual([[29, 17], [16, 4]]);
+    expect(r.totalUnits).toBe(286);
+    expect(r.maxSupply).toBe(100);
+    expect(r.maxFlow).toBe(683);
+    expect(r.totalDFU).toBe(3432);
+    expect(r.maxDrain).toBe(125);
+    expect(r.rows.find((x) => x.floor === 16)?.cumFU).toBe(110);
+  });
+});

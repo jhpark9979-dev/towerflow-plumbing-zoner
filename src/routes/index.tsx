@@ -1,23 +1,251 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { Building2, Droplets, Gauge, Download, RotateCcw, Minus, Plus, Layers, AlertTriangle, CheckCircle2, Waves, Ruler } from "lucide-react";
+import { compute, unitLoads, toCSV, DEFAULT_FIXTURES, FIXTURES, type UnitType, type DrainSystem, type Material, type FixtureCounts } from "../lib/plumbing";
 
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "고층 공동주택 급수 조닝·배관 구경 산정 대시보드 | KDS 31 30" },
+      { name: "description", content: "KDS 31 30 기준 급수 조닝 자동 분할과 급수·배수 입상관경 실시간 산정" },
+      { property: "og:title", content: "급수 조닝 및 오·배수 배관 구경 산정 대시보드" },
+      { property: "og:description", content: "KDS 31 30 기준 급수 조닝 자동 분할과 급수·배수 입상관경 실시간 산정" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
   component: Index,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+const DEFAULTS = { totalFloors: 29, startFloor: 4, floorHeight: 2.9, unitsPerFloor: 11, unitType: "59" as UnitType,
+  fixtures: DEFAULT_FIXTURES["59"], maxPressure: 0.45, maxVelocity: 1.8, material: "STS304" as Material, drain: "single" as DrainSystem };
+const MATERIALS: { v: Material; l: string }[] = [{ v: "STS304", l: "스테인리스관(STS304)" }, { v: "Copper", l: "동관" }, { v: "PB", l: "PB관" }];
+const ZONE_COLORS = ["var(--zone-1)", "var(--zone-2)", "var(--zone-3)", "var(--zone-4)", "var(--zone-5)"];
+const zc = (i: number) => ZONE_COLORS[i % ZONE_COLORS.length]!;
+
+function NumField({ label, value, onChange, step = 1, min = 1, unit }: { label: string; value: number; onChange: (v: number) => void; step?: number; min?: number; unit?: string }) {
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
+    <label className="block">
+      <span className="text-xs text-sidebar-foreground/70">{label}{unit && ` (${unit})`}</span>
+      <input type="number" value={value} step={step} min={min}
+        onChange={(e) => { const n = parseFloat(e.target.value); if (!Number.isNaN(n)) onChange(Math.max(min, n)); }}
+        className="mt-1 w-full rounded-md border border-sidebar-border bg-sidebar-accent px-3 py-1.5 text-sm text-sidebar-foreground outline-hidden focus:border-sidebar-primary" />
+    </label>
+  );
+}
+function Section({ icon: Icon, title, children }: { icon: typeof Building2; title: string; children: React.ReactNode }) {
+  return (
+    <section className="border-b border-sidebar-border px-5 py-4">
+      <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sidebar-primary"><Icon className="h-4 w-4" />{title}</h2>
+      <div className="space-y-3">{children}</div>
+    </section>
+  );
+}
+function Seg<T extends string>({ value, options, onChange }: { value: T; options: { v: T; l: string }[]; onChange: (v: T) => void }) {
+  return (
+    <div className="grid gap-1 rounded-md bg-sidebar-accent p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0,1fr))` }}>
+      {options.map((o) => (
+        <button key={o.v} type="button" onClick={() => onChange(o.v)}
+          className={`rounded px-2 py-1.5 text-xs font-medium transition-colors ${value === o.v ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground/70 hover:text-sidebar-foreground"}`}>{o.l}</button>
+      ))}
+    </div>
+  );
+}
+
+function Index() {
+  const [s, setS] = useState(DEFAULTS);
+  const set = <K extends keyof typeof DEFAULTS>(k: K, v: (typeof DEFAULTS)[K]) => setS((p) => ({ ...p, [k]: v }));
+  const loads = unitLoads(s.fixtures);
+  const r = useMemo(() => compute({ ...s, fu: loads.fu, dfu: loads.dfu }), [s, loads.fu, loads.dfu]);
+  const visibleFixtures = FIXTURES.filter((f) => s.unitType === "84" || f.key !== "tub" || s.fixtures.tub > 0);
+
+  const downloadCSV = () => {
+    const blob = new Blob([toCSV(r.rows)], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+    a.download = `층별_급배수_산출표_${s.totalFloors}F.csv`; a.click(); URL.revokeObjectURL(a.href);
+  };
+
+  const sizeChain = r.zones.map((z) => `${z.maxSize}A`).join(" / ");
+  const maxP = Math.max(r.unsplit, s.maxPressure, 0.01) * 1.1;
+
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="flex h-14 items-center justify-between bg-sidebar px-5 text-sidebar-foreground">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="grid h-8 w-8 shrink-0 place-items-center rounded bg-sidebar-primary"><Droplets className="h-4 w-4 text-sidebar-primary-foreground" /></div>
+          <div className="min-w-0"><h1 className="truncate text-sm font-semibold">고층 공동주택 급수 조닝 및 오·배수 배관 구경 자동 산정</h1>
+            <p className="text-[11px] text-sidebar-foreground/60">KDS 31 30 건축기계설비 설계기준 · 실시간 연산</p></div>
+        </div>
+        <span className="hidden rounded border border-sidebar-border px-2 py-1 font-mono text-[11px] text-sidebar-foreground/70 sm:block">{MATERIALS.find((m) => m.v === s.material)?.l} · {s.drain === "single" ? "단관식" : "2관식"}</span>
+      </header>
+      <div className="flex flex-col lg:flex-row">
+        <aside className="w-full shrink-0 bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:h-[calc(100vh-3.5rem)] lg:w-80 lg:overflow-y-auto">
+          <Section icon={Building2} title="건물 규모 설정">
+            <div className="grid grid-cols-2 gap-3">
+              <NumField label="총 지상 층수" value={s.totalFloors} onChange={(v) => set("totalFloors", Math.round(v))} />
+              <NumField label="기준층 시작 층" value={s.startFloor} onChange={(v) => set("startFloor", Math.round(v))} />
+              <NumField label="평균 층고" unit="m" value={s.floorHeight} step={0.1} min={2} onChange={(v) => set("floorHeight", v)} />
+              <NumField label="기준층당 세대수" value={s.unitsPerFloor} onChange={(v) => set("unitsPerFloor", Math.round(v))} />
+            </div>
+          </Section>
+          <Section icon={Layers} title="세대 평형 및 위생기구">
+            <Seg value={s.unitType} options={[{ v: "59", l: "59㎡ 타입" }, { v: "84", l: "84㎡ 타입" }]}
+              onChange={(v) => setS((p) => ({ ...p, unitType: v, fixtures: DEFAULT_FIXTURES[v] }))} />
+            <div className="space-y-1.5">
+              {visibleFixtures.map((f) => (
+                <div key={f.key} className="flex items-center justify-between text-sm">
+                  <span className="text-sidebar-foreground/80">{f.name} <span className="font-mono text-[10px] text-sidebar-foreground/50">{f.fu}FU·{f.dfu}DFU</span></span>
+                  <div className="flex items-center gap-1">
+                    <button type="button" aria-label={`${f.name} 감소`} className="grid h-6 w-6 place-items-center rounded bg-sidebar-accent hover:bg-sidebar-border"
+                      onClick={() => set("fixtures", { ...s.fixtures, [f.key]: Math.max(0, s.fixtures[f.key] - 1) } as FixtureCounts)}><Minus className="h-3 w-3" /></button>
+                    <span className="w-6 text-center font-mono">{s.fixtures[f.key]}</span>
+                    <button type="button" aria-label={`${f.name} 증가`} className="grid h-6 w-6 place-items-center rounded bg-sidebar-accent hover:bg-sidebar-border"
+                      onClick={() => set("fixtures", { ...s.fixtures, [f.key]: s.fixtures[f.key] + 1 } as FixtureCounts)}><Plus className="h-3 w-3" /></button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-2 rounded-md bg-sidebar-accent p-2 text-center">
+              <div><div className="text-[10px] text-sidebar-foreground/60">세대 급수</div><div className="font-mono text-base font-semibold text-sidebar-primary">{loads.fu} FU</div></div>
+              <div><div className="text-[10px] text-sidebar-foreground/60">세대 배수</div><div className="font-mono text-base font-semibold text-sidebar-primary">{loads.dfu} DFU</div></div>
+            </div>
+          </Section>
+          <Section icon={Gauge} title="수압·유속 및 배관 계통">
+            <label className="block">
+              <div className="flex justify-between text-xs"><span className="text-sidebar-foreground/70">급수 조닝 허용 최대 수압</span><span className="font-mono text-sidebar-primary">{s.maxPressure.toFixed(2)} MPa</span></div>
+              <input type="range" min={0.3} max={0.6} step={0.01} value={s.maxPressure} onChange={(e) => set("maxPressure", parseFloat(e.target.value))} className="mt-2 w-full accent-sidebar-primary" />
+            </label>
+            <label className="block">
+              <div className="flex justify-between text-xs"><span className="text-sidebar-foreground/70">급수관 허용 최대 유속</span><span className="font-mono text-sidebar-primary">{s.maxVelocity.toFixed(1)} m/s</span></div>
+              <input type="range" min={1.2} max={2.5} step={0.1} value={s.maxVelocity} onChange={(e) => set("maxVelocity", parseFloat(e.target.value))} className="mt-2 w-full accent-sidebar-primary" />
+            </label>
+            <label className="block"><span className="text-xs text-sidebar-foreground/70">급수 배관 재질</span>
+              <select value={s.material} onChange={(e) => set("material", e.target.value as Material)} className="mt-1 w-full rounded-md border border-sidebar-border bg-sidebar-accent px-3 py-1.5 text-sm text-sidebar-foreground">
+                {MATERIALS.map((m) => <option key={m.v} value={m.v}>{m.l}</option>)}
+              </select></label>
+            <div><span className="text-xs text-sidebar-foreground/70">배수 시스템 방식</span>
+              <div className="mt-1"><Seg value={s.drain} options={[{ v: "single", l: "단관식 배수" }, { v: "dual", l: "2관식 분리 배수" }]} onChange={(v) => set("drain", v)} /></div></div>
+          </Section>
+          <div className="p-5">
+            <button type="button" onClick={() => setS(DEFAULTS)} className="flex w-full items-center justify-center gap-2 rounded-md border border-sidebar-border py-2 text-sm hover:bg-sidebar-accent"><RotateCcw className="h-4 w-4" />기본값 초기화</button>
+          </div>
+        </aside>
+
+        <main className="min-w-0 flex-1 space-y-5 p-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Kpi icon={Building2} label="총 적용 세대수" value={`${r.totalUnits.toLocaleString()} 세대`} sub={`기준층 ${r.typical}개 층 × ${s.unitsPerFloor}세대`} />
+            <Kpi icon={Layers} label="급수 조닝 분할 결과" value={`${r.zoneCount}개 존 분할`} sub={r.zones.map((z) => `${z.name.replace(" 존", "")} ${z.bottom}~${z.top}F`).join(", ")} />
+            <Kpi icon={Droplets} label="최대 급수 입상관경" value={`${r.maxSupply}A`} sub={`최대 유량 ${r.maxFlow.toLocaleString()} LPM`} accent />
+            <Kpi icon={Waves} label="최대 배수 입상관경" value={`${r.maxDrain}A`} sub={`총 배수부하 ${r.totalDFU.toLocaleString()} DFU`} accent />
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+            <Card title="수직 급수 조닝 계통도" sub={`구간별 최대 관경: ${sizeChain}`}>
+              <div className="flex gap-4">
+                <div className="min-w-0 flex-1">
+                  {r.zones.map((z, zi) => {
+                    const zrows = r.rows.filter((x) => x.zone === zi);
+                    return (
+                      <div key={z.idx}>
+                        {zi > 0 && (
+                          <div className="relative my-2 border-t-2 border-dashed border-destructive">
+                            <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-destructive px-2 text-[10px] font-medium text-destructive-foreground">조닝 분리 경계 (감압/계통분리)</span>
+                          </div>
+                        )}
+                        <div className="flex gap-2">
+                          <div className="flex-1">
+                            {zrows.map((row) => (
+                              <div key={row.floor} className="mb-px flex h-3 items-center justify-between rounded-[2px] px-1.5 text-[9px] font-mono" style={{ background: `color-mix(in oklab, ${zc(zi)} ${row.isZoneBottom ? 85 : 35}%, transparent)` }}>
+                                <span className="text-foreground">{row.floor}F</span><span className="text-foreground/70">{row.supply}A</span>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="flex w-24 shrink-0 flex-col justify-center rounded border-l-4 bg-muted px-2 py-1 text-[11px]" style={{ borderColor: zc(zi) }}>
+                            <b>{z.name}</b><span className="text-muted-foreground">{z.bottom}~{z.top}F · {z.floors}개층</span>
+                            <span className="font-mono">{z.maxPressure.toFixed(3)} MPa</span><span className="font-mono font-semibold" style={{ color: zc(zi) }}>→ {z.maxSize}A</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {s.startFloor > 1 && <div className="mt-2 rounded bg-secondary py-1.5 text-center text-[11px] text-muted-foreground">1~{s.startFloor - 1}F 로비/부대시설 (산정 제외) · 기계실 급수 펌프</div>}
+                </div>
+              </div>
+            </Card>
+
+            <Card title="조닝 분할 전·후 최대 수압 비교" sub={`1개 층당 정수두 ${r.perFloor.toFixed(4)} MPa · 존당 최대 ${r.perZoneMax}개 층`}>
+              <div className="relative space-y-4 pt-6">
+                <div className="absolute inset-y-0 border-l-2 border-dashed border-destructive" style={{ left: `calc(7.5rem + (100% - 13rem) * ${s.maxPressure / maxP})` }}>
+                  <span className="absolute -top-0 left-1 whitespace-nowrap text-[10px] font-medium text-destructive">허용 한계 {s.maxPressure.toFixed(2)} MPa</span>
+                </div>
+                <Bar label="단일 계통 (미분할)" value={r.unsplit} max={maxP} color="var(--destructive)" ok={r.unsplit <= s.maxPressure} />
+                {r.zones.map((z, i) => <Bar key={z.idx} label={`${z.name} (${z.bottom}~${z.top}F)`} value={z.maxPressure} max={maxP} color={zc(i)} ok={z.maxPressure <= s.maxPressure} />)}
+              </div>
+              <p className="mt-6 rounded bg-muted p-3 text-xs text-muted-foreground">
+                미분할 시 최하층 정수두 <b className="text-foreground">{r.unsplit.toFixed(3)} MPa</b>{r.unsplit > s.maxPressure ? `로 허용치를 ${(r.unsplit - s.maxPressure).toFixed(3)} MPa 초과합니다. ` : "로 허용치 이내입니다. "}
+                {r.zoneCount}개 존 분할 후 최대 {Math.max(0, ...r.zones.map((z) => z.maxPressure)).toFixed(3)} MPa로 관리됩니다.
+              </p>
+            </Card>
+          </div>
+
+          <Card title="층별 산출 데이터" sub={`최상층 → 기준층 최하층 · ${r.rows.length}개 층`}
+            action={<button type="button" onClick={downloadCSV} className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"><Download className="h-3.5 w-3.5" />CSV 다운로드</button>}>
+            <div className="max-h-[560px] overflow-auto rounded border">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 bg-secondary text-xs text-secondary-foreground">
+                  <tr>{["층별", "급수 조닝 구분", "존 내 수두압(MPa)", "누적 급수 부하(FU)", "설계 유량(LPM)", "급수 입상관경(A)", "배수 입상관경(A)"].map((h) => <th key={h} className="whitespace-nowrap px-3 py-2 text-left font-semibold">{h}</th>)}</tr>
+                </thead>
+                <tbody className="font-mono">
+                  {r.rows.map((row) => (
+                    <tr key={row.floor} className={`border-t ${row.isZoneBottom ? "bg-accent font-semibold" : ""}`}>
+                      <td className="px-3 py-1.5">{row.floor}F</td>
+                      <td className="px-3 py-1.5 font-sans"><span className="rounded-full px-2 py-0.5 text-[11px] font-medium text-primary-foreground" style={{ background: zc(row.zone) }}>{row.zoneName}</span></td>
+                      <td className="px-3 py-1.5">{row.pressure.toFixed(3)}</td>
+                      <td className="px-3 py-1.5">{row.cumFU.toLocaleString()}</td>
+                      <td className="px-3 py-1.5">{row.flow.toLocaleString()}</td>
+                      <td className="px-3 py-1.5 text-primary">{row.supply}A</td>
+                      <td className="px-3 py-1.5 text-teal">{row.drain}A <span className="text-[10px] text-muted-foreground">({row.cumDFU.toLocaleString()} DFU)</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function Kpi({ icon: Icon, label, value, sub, accent }: { icon: typeof Building2; label: string; value: string; sub: string; accent?: boolean }) {
+  return (
+    <div className="rounded-lg border bg-card p-4 shadow-xs">
+      <div className="flex items-center justify-between text-xs text-muted-foreground">{label}<Icon className={`h-4 w-4 ${accent ? "text-teal" : "text-primary"}`} /></div>
+      <div className="mt-2 font-mono text-2xl font-bold">{value}</div>
+      <div className="mt-1 truncate text-xs text-muted-foreground" title={sub}>{sub}</div>
+    </div>
+  );
+}
+function Card({ title, sub, action, children }: { title: string; sub?: string; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="rounded-lg border bg-card p-5 shadow-xs">
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div className="min-w-0"><h3 className="flex items-center gap-2 font-semibold"><Ruler className="h-4 w-4 text-teal" />{title}</h3>{sub && <p className="text-xs text-muted-foreground">{sub}</p>}</div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+function Bar({ label, value, max, color, ok }: { label: string; value: number; max: number; color: string; ok: boolean }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="w-28 shrink-0 text-xs leading-tight">{label}</span>
+      <div className="relative h-8 flex-1 rounded bg-muted">
+        <div className="flex h-full items-center justify-end rounded pr-2 font-mono text-xs font-semibold text-primary-foreground transition-all duration-300" style={{ width: `${Math.min(100, (value / max) * 100)}%`, background: color }}>{value.toFixed(3)}</div>
+      </div>
+      <span className={`flex w-20 shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${ok ? "bg-teal/15 text-teal" : "bg-destructive/15 text-destructive"}`}>
+        {ok ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}{ok ? "안전 충족" : "허용 초과"}</span>
     </div>
   );
 }

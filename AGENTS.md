@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- All engineering calculations (zoning, FU/DFU, Hunter flow, KS pipe sizing) live as pure functions in src/lib/plumbing.ts with tests in src/test/plumbing.test.ts — keeps the UI thin and the formulas verifiable.
+- Drain stack sizing uses project-defined DFU limits per system (single/dual) in DRAIN_LIMITS — adjust there, not in the UI.

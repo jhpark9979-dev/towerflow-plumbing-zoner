@@ -1,7 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { Building2, Droplets, Gauge, Download, RotateCcw, Minus, Plus, Layers, AlertTriangle, CheckCircle2, Waves, Ruler } from "lucide-react";
-import { compute, unitLoads, toCSV, DEFAULT_FIXTURES, FIXTURES, type UnitType, type DrainSystem, type Material, type FixtureCounts } from "../lib/plumbing";
+
+type UnitDef = { id: string; label: string; fixtures: FixtureCounts; builtIn?: boolean };
+const BUILTIN_TYPES: UnitDef[] = [
+  { id: "59", label: "59㎡ 타입", fixtures: DEFAULT_FIXTURES["59"], builtIn: true },
+  { id: "84", label: "84㎡ 타입", fixtures: DEFAULT_FIXTURES["84"], builtIn: true },
+];
+import { X, Building2, Droplets, Gauge, Download, RotateCcw, Minus, Plus, Layers, AlertTriangle, CheckCircle2, Waves, Ruler } from "lucide-react";
+import { compute, unitLoads, toCSV, DEFAULT_FIXTURES, FIXTURES, type DrainSystem, type Material, type FixtureCounts } from "../lib/plumbing";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -17,7 +23,7 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-const DEFAULTS = { totalFloors: 29, startFloor: 4, floorHeight: 2.9, unitsPerFloor: 11, unitType: "59" as UnitType,
+const DEFAULTS = { totalFloors: 29, startFloor: 4, floorHeight: 2.9, unitsPerFloor: 11, unitType: "59", types: BUILTIN_TYPES,
   fixtures: DEFAULT_FIXTURES["59"], maxPressure: 0.45, maxVelocity: 1.8, material: "STS304" as Material, drain: "single" as DrainSystem };
 const MATERIALS: { v: Material; l: string }[] = [{ v: "STS304", l: "스테인리스관(STS304)" }, { v: "Copper", l: "동관" }, { v: "PB", l: "PB관" }];
 const ZONE_COLORS = ["var(--zone-1)", "var(--zone-2)", "var(--zone-3)", "var(--zone-4)", "var(--zone-5)"];
@@ -57,7 +63,25 @@ function Index() {
   const set = <K extends keyof typeof DEFAULTS>(k: K, v: (typeof DEFAULTS)[K]) => setS((p) => ({ ...p, [k]: v }));
   const loads = unitLoads(s.fixtures);
   const r = useMemo(() => compute({ ...s, fu: loads.fu, dfu: loads.dfu }), [s, loads.fu, loads.dfu]);
-  const visibleFixtures = FIXTURES.filter((f) => s.unitType === "84" || f.key !== "tub" || s.fixtures.tub > 0);
+  const visibleFixtures = FIXTURES;
+  const [newType, setNewType] = useState("");
+  const setFixture = (key: keyof FixtureCounts, n: number) => setS((p) => {
+    const fixtures = { ...p.fixtures, [key]: Math.max(0, n) };
+    return { ...p, fixtures, types: p.types.map((t) => (t.id === p.unitType && !t.builtIn ? { ...t, fixtures } : t)) };
+  });
+  const addType = () => {
+    const raw = newType.trim(); if (!raw) return;
+    const label = /^\d+(\.\d+)?$/.test(raw) ? `${raw}㎡ 타입` : raw;
+    const id = `c${Date.now()}`;
+    setS((p) => ({ ...p, unitType: id, types: [...p.types, { id, label, fixtures: p.fixtures }] }));
+    setNewType("");
+  };
+  const removeType = (id: string) => setS((p) => {
+    const types = p.types.filter((t) => t.id !== id);
+    if (p.unitType !== id) return { ...p, types };
+    const first = types[0]!;
+    return { ...p, types, unitType: first.id, fixtures: first.fixtures };
+  });
 
   const downloadCSV = () => {
     const blob = new Blob([toCSV(r.rows)], { type: "text/csv;charset=utf-8" });
@@ -89,18 +113,31 @@ function Index() {
             </div>
           </Section>
           <Section icon={Layers} title="세대 평형 및 위생기구">
-            <Seg value={s.unitType} options={[{ v: "59", l: "59㎡ 타입" }, { v: "84", l: "84㎡ 타입" }]}
-              onChange={(v) => setS((p) => ({ ...p, unitType: v, fixtures: DEFAULT_FIXTURES[v] }))} />
+            <div className="grid grid-cols-2 gap-1 rounded-md bg-sidebar-accent p-1">
+              {s.types.map((t) => (
+                <div key={t.id} className={`flex items-center rounded ${s.unitType === t.id ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground/70 hover:text-sidebar-foreground"}`}>
+                  <button type="button" onClick={() => setS((p) => ({ ...p, unitType: t.id, fixtures: t.fixtures }))} className="min-w-0 flex-1 truncate px-2 py-1.5 text-xs font-medium">{t.label}</button>
+                  {!t.builtIn && <button type="button" aria-label={`${t.label} 삭제`} onClick={() => removeType(t.id)} className="shrink-0 pr-1.5 opacity-70 hover:opacity-100"><X className="h-3 w-3" /></button>}
+                </div>
+              ))}
+            </div>
+            <div className="flex gap-1">
+              <input value={newType} onChange={(e) => setNewType(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addType(); }}
+                placeholder="새 타입 (예: 74 또는 114㎡ A형)" aria-label="새 평형 타입 이름"
+                className="min-w-0 flex-1 rounded-md border border-sidebar-border bg-sidebar-accent px-2 py-1.5 text-xs text-sidebar-foreground outline-hidden placeholder:text-sidebar-foreground/40 focus:border-sidebar-primary" />
+              <button type="button" onClick={addType} className="flex shrink-0 items-center gap-1 rounded-md bg-sidebar-primary px-2 text-xs font-medium text-sidebar-primary-foreground"><Plus className="h-3 w-3" />타입 추가</button>
+            </div>
+            <p className="text-[10px] text-sidebar-foreground/50">새 타입은 현재 위생기구 구성으로 시작하며, 아래에서 수량을 조정하면 해당 타입에 저장돼요.</p>
             <div className="space-y-1.5">
               {visibleFixtures.map((f) => (
                 <div key={f.key} className="flex items-center justify-between text-sm">
                   <span className="text-sidebar-foreground/80">{f.name} <span className="font-mono text-[10px] text-sidebar-foreground/50">{f.fu}FU·{f.dfu}DFU</span></span>
                   <div className="flex items-center gap-1">
                     <button type="button" aria-label={`${f.name} 감소`} className="grid h-6 w-6 place-items-center rounded bg-sidebar-accent hover:bg-sidebar-border"
-                      onClick={() => set("fixtures", { ...s.fixtures, [f.key]: Math.max(0, s.fixtures[f.key] - 1) } as FixtureCounts)}><Minus className="h-3 w-3" /></button>
+                      onClick={() => setFixture(f.key, s.fixtures[f.key] - 1)}><Minus className="h-3 w-3" /></button>
                     <span className="w-6 text-center font-mono">{s.fixtures[f.key]}</span>
                     <button type="button" aria-label={`${f.name} 증가`} className="grid h-6 w-6 place-items-center rounded bg-sidebar-accent hover:bg-sidebar-border"
-                      onClick={() => set("fixtures", { ...s.fixtures, [f.key]: s.fixtures[f.key] + 1 } as FixtureCounts)}><Plus className="h-3 w-3" /></button>
+                      onClick={() => setFixture(f.key, s.fixtures[f.key] + 1)}><Plus className="h-3 w-3" /></button>
                   </div>
                 </div>
               ))}

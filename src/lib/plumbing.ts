@@ -22,7 +22,9 @@ export const DEFAULT_FIXTURES: Record<UnitType, FixtureCounts> = {
 export function unitLoads(c: FixtureCounts) {
   let fu = 0, dfu = 0;
   for (const f of FIXTURES) { fu += f.fu * c[f.key]; dfu += f.dfu * c[f.key]; }
-  return { fu, dfu };
+  // 오수 = 양변기(대변기) 계통, 배수(잡배수) = 그 외 기구
+  const soilDfu = FIXTURES.filter((f) => f.key === "wc").reduce((a, f) => a + f.dfu * c[f.key], 0);
+  return { fu, dfu, soilDfu, wasteDfu: dfu - soilDfu };
 }
 
 export const KS_SIZES = [15, 20, 25, 32, 40, 50, 65, 80, 100, 125, 150];
@@ -44,10 +46,10 @@ export function drainSize(dfu: number, sys: DrainSystem) {
 
 export interface Inputs {
   totalFloors: number; startFloor: number; floorHeight: number; unitsPerFloor: number;
-  fu: number; dfu: number; maxPressure: number; maxVelocity: number; drain: DrainSystem;
+  fu: number; dfu: number; soilDfu: number; maxPressure: number; maxVelocity: number; drain: DrainSystem;
 }
 export interface Zone { idx: number; name: string; top: number; bottom: number; floors: number; maxPressure: number; maxSize: number; maxFlow: number }
-export interface FloorRow { floor: number; zone: number; zoneName: string; pressure: number; cumFU: number; flow: number; supply: number; cumDFU: number; drain: number; isZoneBottom: boolean }
+export interface FloorRow { floor: number; zone: number; zoneName: string; pressure: number; cumFU: number; flow: number; supply: number; cumDFU: number; drain: number; cumSoil: number; soilSize: number; cumWaste: number; wasteSize: number; isZoneBottom: boolean }
 
 export function zoneNames(n: number) {
   if (n === 1) return ["단일 존"];
@@ -64,7 +66,7 @@ export function compute(i: Inputs) {
   const names = zoneNames(zoneCount);
   const zones: Zone[] = [];
   const rows: FloorRow[] = [];
-  let top = i.totalFloors, cumDFU = 0;
+  let top = i.totalFloors, cumDFU = 0, cumSoil = 0;
   const base = zoneCount ? Math.floor(typical / zoneCount) : 0;
   const extra = zoneCount ? typical % zoneCount : 0;
   for (let z = 0; z < zoneCount; z++) {
@@ -74,9 +76,11 @@ export function compute(i: Inputs) {
     for (let f = top; f >= bottom; f--) {
       cumFU += i.fu * i.unitsPerFloor;
       cumDFU += i.dfu * i.unitsPerFloor;
+      cumSoil += i.soilDfu * i.unitsPerFloor;
+      const cumWaste = cumDFU - cumSoil;
       const flow = lpm(cumFU);
       rows.push({ floor: f, zone: z, zoneName: names[z] ?? "", pressure: (top - f + 1) * perFloor, cumFU, flow,
-        supply: flow ? supplySize(flow, i.maxVelocity) : 15, cumDFU, drain: drainSize(cumDFU, i.drain), isZoneBottom: f === bottom });
+        supply: flow ? supplySize(flow, i.maxVelocity) : 15, cumDFU, drain: drainSize(cumDFU, i.drain), cumSoil, soilSize: drainSize(cumSoil, "dual"), cumWaste, wasteSize: drainSize(cumWaste, "dual"), isZoneBottom: f === bottom });
     }
     const last = rows[rows.length - 1]!;
     zones.push({ idx: z, name: names[z] ?? "", top, bottom, floors: n, maxPressure: n * perFloor, maxSize: last.supply, maxFlow: last.flow });
@@ -84,11 +88,16 @@ export function compute(i: Inputs) {
   }
   const maxZone = zones.reduce<Zone | undefined>((a, b) => (!a || b.maxFlow > a.maxFlow ? b : a), undefined);
   return { typical, perFloor, unsplit, perZoneMax, zoneCount, zones, rows, totalUnits: typical * i.unitsPerFloor,
-    totalDFU: cumDFU, maxSupply: maxZone?.maxSize ?? 0, maxFlow: maxZone?.maxFlow ?? 0, maxDrain: rows[rows.length - 1]?.drain ?? 0 };
+    totalDFU: cumDFU, maxSupply: maxZone?.maxSize ?? 0, maxFlow: maxZone?.maxFlow ?? 0, maxDrain: rows[rows.length - 1]?.drain ?? 0,
+    totalSoil: cumSoil, totalWaste: cumDFU - cumSoil, maxSoil: rows[rows.length - 1]?.soilSize ?? 0, maxWaste: rows[rows.length - 1]?.wasteSize ?? 0 };
 }
 
-export function toCSV(rows: FloorRow[]) {
-  const h = ["층", "급수 조닝", "존 내 수두압(MPa)", "누적 급수부하(FU)", "설계유량(LPM)", "급수 입상관경(A)", "누적 배수부하(DFU)", "배수 입상관경(A)"];
-  const lines = rows.map((r) => [`${r.floor}F`, r.zoneName, r.pressure.toFixed(3), r.cumFU, r.flow, r.supply, r.cumDFU, r.drain].join(","));
+export function toCSV(rows: FloorRow[], drain: DrainSystem = "single") {
+  const base = ["층", "급수 조닝", "존 내 수두압(MPa)", "누적 급수부하(FU)", "설계유량(LPM)", "급수 입상관경(A)"];
+  const h = drain === "dual" ? [...base, "누적 오수부하(DFU)", "오수 입상관경(A)", "누적 배수부하(DFU)", "배수 입상관경(A)"] : [...base, "누적 배수부하(DFU)", "배수 입상관경(A)"];
+  const lines = rows.map((r) => {
+    const b = [`${r.floor}F`, r.zoneName, r.pressure.toFixed(3), r.cumFU, r.flow, r.supply];
+    return (drain === "dual" ? [...b, r.cumSoil, r.soilSize, r.cumWaste, r.wasteSize] : [...b, r.cumDFU, r.drain]).join(",");
+  });
   return "\uFEFF" + [h.join(","), ...lines].join("\r\n");
 }

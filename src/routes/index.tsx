@@ -62,7 +62,7 @@ function Index() {
   const [s, setS] = useState(DEFAULTS);
   const set = <K extends keyof typeof DEFAULTS>(k: K, v: (typeof DEFAULTS)[K]) => setS((p) => ({ ...p, [k]: v }));
   const loads = unitLoads(s.fixtures);
-  const r = useMemo(() => compute({ ...s, fu: loads.fu, dfu: loads.dfu }), [s, loads.fu, loads.dfu]);
+  const r = useMemo(() => compute({ ...s, fu: loads.fu, dfu: loads.dfu, soilDfu: loads.soilDfu }), [s, loads.fu, loads.dfu, loads.soilDfu]);
   const visibleFixtures = FIXTURES;
   const [newType, setNewType] = useState("");
   const setFixture = (key: keyof FixtureCounts, n: number) => setS((p) => {
@@ -84,7 +84,7 @@ function Index() {
   });
 
   const downloadCSV = () => {
-    const blob = new Blob([toCSV(r.rows)], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob([toCSV(r.rows, s.drain)], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
     a.download = `층별_급배수_산출표_${s.totalFloors}F.csv`; a.click(); URL.revokeObjectURL(a.href);
   };
@@ -173,7 +173,9 @@ function Index() {
             <Kpi icon={Building2} label="총 적용 세대수" value={`${r.totalUnits.toLocaleString()} 세대`} sub={`기준층 ${r.typical}개 층 × ${s.unitsPerFloor}세대`} />
             <Kpi icon={Layers} label="급수 조닝 분할 결과" value={`${r.zoneCount}개 존 분할`} sub={r.zones.map((z) => `${z.name.replace(" 존", "")} ${z.bottom}~${z.top}F`).join(", ")} />
             <Kpi icon={Droplets} label="최대 급수 입상관경" value={`${r.maxSupply}A`} sub={`최대 유량 ${r.maxFlow.toLocaleString()} LPM`} accent />
-            <Kpi icon={Waves} label="최대 배수 입상관경" value={`${r.maxDrain}A`} sub={`총 배수부하 ${r.totalDFU.toLocaleString()} DFU`} accent />
+            {s.drain === "dual"
+              ? <Kpi icon={Waves} label="최대 오수 / 배수 입상관경" value={`${r.maxSoil}A / ${r.maxWaste}A`} sub={`오수 ${r.totalSoil.toLocaleString()} · 배수 ${r.totalWaste.toLocaleString()} DFU`} accent />
+              : <Kpi icon={Waves} label="최대 배수 입상관경" value={`${r.maxDrain}A`} sub={`총 배수부하 ${r.totalDFU.toLocaleString()} DFU`} accent />}
           </div>
 
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
@@ -230,7 +232,7 @@ function Index() {
             <div className="max-h-[560px] overflow-auto rounded border">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-secondary text-xs text-secondary-foreground">
-                  <tr>{["층별", "급수 조닝 구분", "존 내 수두압(MPa)", "누적 급수 부하(FU)", "설계 유량(LPM)", "급수 입상관경(A)", "배수 입상관경(A)"].map((h) => <th key={h} className="whitespace-nowrap px-3 py-2 text-left font-semibold">{h}</th>)}</tr>
+                  <tr>{["층별", "급수 조닝 구분", "존 내 수두압(MPa)", "누적 급수 부하(FU)", "설계 유량(LPM)", "급수 입상관경(A)", ...(s.drain === "dual" ? ["오수 입상관경(A)", "배수 입상관경(A)"] : ["배수 입상관경(A)"])].map((h) => <th key={h} className="whitespace-nowrap px-3 py-2 text-left font-semibold">{h}</th>)}</tr>
                 </thead>
                 <tbody className="font-mono">
                   {r.rows.map((row) => (
@@ -241,7 +243,12 @@ function Index() {
                       <td className="px-3 py-1.5">{row.cumFU.toLocaleString()}</td>
                       <td className="px-3 py-1.5">{row.flow.toLocaleString()}</td>
                       <td className="px-3 py-1.5 text-primary">{row.supply}A</td>
-                      <td className="px-3 py-1.5 text-teal">{row.drain}A <span className="text-[10px] text-muted-foreground">({row.cumDFU.toLocaleString()} DFU)</span></td>
+                      {s.drain === "dual" ? (<>
+                        <td className="px-3 py-1.5 text-teal">{row.soilSize}A <span className="text-[10px] text-muted-foreground">({row.cumSoil.toLocaleString()} DFU)</span></td>
+                        <td className="px-3 py-1.5 text-teal">{row.wasteSize}A <span className="text-[10px] text-muted-foreground">({row.cumWaste.toLocaleString()} DFU)</span></td>
+                      </>) : (
+                        <td className="px-3 py-1.5 text-teal">{row.drain}A <span className="text-[10px] text-muted-foreground">({row.cumDFU.toLocaleString()} DFU)</span></td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

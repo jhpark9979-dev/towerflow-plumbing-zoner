@@ -24,7 +24,7 @@ export const Route = createFileRoute("/")({
 });
 
 const DEFAULTS = { totalFloors: 29, startFloor: 4, floorHeight: 2.9, unitsPerFloor: 11, unitType: "59", types: BUILTIN_TYPES,
-  fixtures: DEFAULT_FIXTURES["59"], maxPressure: 0.45, maxVelocity: 1.8, material: "STS304" as Material, drain: "single" as DrainSystem };
+  fixtures: DEFAULT_FIXTURES["59"], maxPressure: 0.45, maxVelocity: 1.8, material: "STS304" as Material, drain: "dual" as DrainSystem };
 const MATERIALS: { v: Material; l: string }[] = [{ v: "STS304", l: "스테인리스관(STS304)" }, { v: "Copper", l: "동관" }, { v: "PB", l: "PB관" }];
 const ZONE_COLORS = ["var(--zone-1)", "var(--zone-2)", "var(--zone-3)", "var(--zone-4)", "var(--zone-5)"];
 const zc = (i: number) => ZONE_COLORS[i % ZONE_COLORS.length]!;
@@ -100,7 +100,7 @@ function Index() {
           <div className="min-w-0"><h1 className="truncate text-sm font-semibold">고층 공동주택 급수 조닝 및 오·배수 배관 구경 자동 산정</h1>
             <p className="text-[11px] text-sidebar-foreground/60">KDS 31 30 건축기계설비 설계기준 · 실시간 연산</p></div>
         </div>
-        <span className="hidden rounded border border-sidebar-border px-2 py-1 font-mono text-[11px] text-sidebar-foreground/70 sm:block">{MATERIALS.find((m) => m.v === s.material)?.l} · {s.drain === "single" ? "단관식" : "2관식"}</span>
+        <span className="hidden rounded border border-sidebar-border px-2 py-1 font-mono text-[11px] text-sidebar-foreground/70 sm:block">{MATERIALS.find((m) => m.v === s.material)?.l}</span>
       </header>
       <div className="flex flex-col lg:flex-row">
         <aside className="w-full shrink-0 bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:h-[calc(100vh-3.5rem)] lg:w-80 lg:overflow-y-auto">
@@ -160,8 +160,6 @@ function Index() {
               <select value={s.material} onChange={(e) => set("material", e.target.value as Material)} className="mt-1 w-full rounded-md border border-sidebar-border bg-sidebar-accent px-3 py-1.5 text-sm text-sidebar-foreground">
                 {MATERIALS.map((m) => <option key={m.v} value={m.v}>{m.l}</option>)}
               </select></label>
-            <div><span className="text-xs text-sidebar-foreground/70">배수 시스템 방식</span>
-              <div className="mt-1"><Seg value={s.drain} options={[{ v: "single", l: "단관식 배수" }, { v: "dual", l: "2관식 분리 배수" }]} onChange={(v) => set("drain", v)} /></div></div>
           </Section>
           <div className="p-5">
             <button type="button" onClick={() => setS(DEFAULTS)} className="flex w-full items-center justify-center gap-2 rounded-md border border-sidebar-border py-2 text-sm hover:bg-sidebar-accent"><RotateCcw className="h-4 w-4" />기본값 초기화</button>

@@ -92,12 +92,8 @@ export function compute(i: Inputs) {
     totalSoil: cumSoil, totalWaste: cumDFU - cumSoil, maxSoil: rows[rows.length - 1]?.soilSize ?? 0, maxWaste: rows[rows.length - 1]?.wasteSize ?? 0 };
 }
 
-export function toCSV(rows: FloorRow[], drain: DrainSystem = "single") {
-  const base = ["층", "급수 조닝", "존 내 수두압(MPa)", "누적 급수부하(FU)", "설계유량(LPM)", "급수 입상관경(A)"];
-  const h = drain === "dual" ? [...base, "누적 오수부하(DFU)", "오수 입상관경(A)", "누적 배수부하(DFU)", "배수 입상관경(A)"] : [...base, "누적 배수부하(DFU)", "배수 입상관경(A)"];
-  const lines = rows.map((r) => {
-    const b = [`${r.floor}F`, r.zoneName, r.pressure.toFixed(3), r.cumFU, r.flow, r.supply];
-    return (drain === "dual" ? [...b, r.cumSoil, r.soilSize, r.cumWaste, r.wasteSize] : [...b, r.cumDFU, r.drain]).join(",");
-  });
+export function toCSV(rows: FloorRow[]) {
+  const h = ["층", "급수 조닝", "존 내 수두압(MPa)", "누적 급수부하(FU)", "설계유량(LPM)", "급수 입상관경(A)"];
+  const lines = rows.map((r) => [`${r.floor}F`, r.zoneName, r.pressure.toFixed(3), r.cumFU, r.flow, r.supply].join(","));
   return "\uFEFF" + [h.join(","), ...lines].join("\r\n");
 }

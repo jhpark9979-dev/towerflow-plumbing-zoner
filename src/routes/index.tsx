@@ -7,7 +7,7 @@ const BUILTIN_TYPES: UnitDef[] = [
   { id: "84", label: "84㎡ 타입", fixtures: DEFAULT_FIXTURES["84"], builtIn: true },
 ];
 import { X, Building2, Droplets, Gauge, Download, RotateCcw, Minus, Plus, Layers, AlertTriangle, CheckCircle2, Waves, Ruler } from "lucide-react";
-import { compute, unitLoads, toCSV, DEFAULT_FIXTURES, FIXTURES, type DrainSystem, type Material, type FixtureCounts } from "../lib/plumbing";
+import { autoZoneFloors, compute, unitLoads, toCSV, DEFAULT_FIXTURES, FIXTURES, type DrainSystem, type Material, type FixtureCounts } from "../lib/plumbing";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -24,7 +24,7 @@ export const Route = createFileRoute("/")({
 });
 
 const DEFAULTS = { totalFloors: 29, startFloor: 4, floorHeight: 2.9, unitsPerFloor: 11, unitType: "59", types: BUILTIN_TYPES,
-  fixtures: DEFAULT_FIXTURES["59"], maxPressure: 0.45, maxVelocity: 1.8, material: "STS304" as Material, drain: "dual" as DrainSystem };
+  fixtures: DEFAULT_FIXTURES["59"], maxPressure: 0.45, maxVelocity: 1.8, material: "STS304" as Material, drain: "dual" as DrainSystem, zoneMode: "auto" as "auto" | "manual", zoneFloors: [] as number[] };
 const MATERIALS: { v: Material; l: string }[] = [{ v: "STS304", l: "스테인리스관(STS304)" }, { v: "Copper", l: "동관" }, { v: "PB", l: "PB관" }];
 const ZONE_COLORS = ["var(--zone-1)", "var(--zone-2)", "var(--zone-3)", "var(--zone-4)", "var(--zone-5)"];
 const zc = (i: number) => ZONE_COLORS[i % ZONE_COLORS.length]!;
@@ -62,9 +62,19 @@ function Index() {
   const [s, setS] = useState(DEFAULTS);
   const set = <K extends keyof typeof DEFAULTS>(k: K, v: (typeof DEFAULTS)[K]) => setS((p) => ({ ...p, [k]: v }));
   const loads = unitLoads(s.fixtures);
-  const r = useMemo(() => compute({ ...s, fu: loads.fu, dfu: loads.dfu, soilDfu: loads.soilDfu }), [s, loads.fu, loads.dfu, loads.soilDfu]);
+  const r = useMemo(() => compute({ ...s, fu: loads.fu, dfu: loads.dfu, soilDfu: loads.soilDfu, ...(s.zoneMode === "manual" ? { zoneFloors: s.zoneFloors } : {}) }), [s, loads.fu, loads.dfu, loads.soilDfu]);
   const visibleFixtures = FIXTURES;
   const [newType, setNewType] = useState("");
+  const counts = r.zones.map((z) => z.floors);
+  const setCounts = (c: number[]) => setS((p) => ({ ...p, zoneMode: "manual", zoneFloors: c }));
+  // Moving a boundary trades one floor with the neighbouring zone below (the last zone trades with the one above).
+  const shift = (i: number, d: number) => {
+    const c = [...counts]; const j = i === c.length - 1 ? i - 1 : i + 1;
+    if (j < 0 || (c[i] ?? 0) + d < 1 || (c[j] ?? 0) - d < 1) return;
+    c[i] = (c[i] ?? 0) + d; c[j] = (c[j] ?? 0) - d; setCounts(c);
+  };
+  const addZone = () => { if (counts.length < r.typical) setCounts(autoZoneFloors(r.typical, counts.length + 1)); };
+  const removeZone = () => { if (counts.length > 1) { const c = counts.slice(0, -1); c[c.length - 1] = (c[c.length - 1] ?? 0) + (counts[counts.length - 1] ?? 0); setCounts(c); } };
   const setFixture = (key: keyof FixtureCounts, n: number) => setS((p) => {
     const fixtures = { ...p.fixtures, [key]: Math.max(0, n) };
     return { ...p, fixtures, types: p.types.map((t) => (t.id === p.unitType && !t.builtIn ? { ...t, fixtures } : t)) };
@@ -146,6 +156,38 @@ function Index() {
               <div><div className="text-[10px] text-sidebar-foreground/60">세대 급수</div><div className="font-mono text-base font-semibold text-sidebar-primary">{loads.fu} FU</div></div>
               <div><div className="text-[10px] text-sidebar-foreground/60">세대 배수</div><div className="font-mono text-base font-semibold text-sidebar-primary">{loads.dfu} DFU</div></div>
             </div>
+          </Section>
+          <Section icon={Layers} title="급수 조닝 설정">
+            <Seg value={s.zoneMode} options={[{ v: "auto", l: "자동 분할" }, { v: "manual", l: "직접 설정" }]}
+              onChange={(v) => setS((p) => ({ ...p, zoneMode: v, zoneFloors: v === "manual" ? counts : [] }))} />
+            {s.zoneMode === "auto" ? (
+              <p className="text-[11px] text-sidebar-foreground/60">허용 수압 기준 자동 분할: 존당 최대 {r.perZoneMax}개 층 · {r.autoCount}개 존</p>
+            ) : (<>
+              <div className="space-y-1.5">
+                {r.zones.map((z, i) => {
+                  const over = z.maxPressure > s.maxPressure;
+                  return (
+                    <div key={z.idx} className="flex items-center justify-between rounded bg-sidebar-accent px-2 py-1.5 text-xs">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 font-medium"><span className="h-2 w-2 shrink-0 rounded-full" style={{ background: zc(i) }} />{z.name}</div>
+                        <div className={`font-mono text-[10px] ${over ? "text-destructive" : "text-sidebar-foreground/60"}`}>{z.bottom}~{z.top}F · {z.maxPressure.toFixed(3)} MPa{over ? " 초과" : ""}</div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button type="button" aria-label={`${z.name} 층수 감소`} onClick={() => shift(i, -1)} className="grid h-6 w-6 place-items-center rounded bg-sidebar hover:bg-sidebar-border"><Minus className="h-3 w-3" /></button>
+                        <span className="w-8 text-center font-mono">{z.floors}층</span>
+                        <button type="button" aria-label={`${z.name} 층수 증가`} onClick={() => shift(i, 1)} className="grid h-6 w-6 place-items-center rounded bg-sidebar hover:bg-sidebar-border"><Plus className="h-3 w-3" /></button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-3 gap-1 text-xs">
+                <button type="button" onClick={addZone} className="rounded-md border border-sidebar-border py-1.5 hover:bg-sidebar-accent">존 추가</button>
+                <button type="button" onClick={removeZone} className="rounded-md border border-sidebar-border py-1.5 hover:bg-sidebar-accent">존 삭제</button>
+                <button type="button" onClick={() => setCounts(autoZoneFloors(r.typical, r.autoCount))} className="rounded-md border border-sidebar-border py-1.5 hover:bg-sidebar-accent">자동값으로</button>
+              </div>
+              <p className="text-[10px] text-sidebar-foreground/50">± 버튼은 아래 존과의 경계를 한 층씩 옮겨요 (최하단 존은 위 존과).</p>
+            </>)}
           </Section>
           <Section icon={Gauge} title="수압·유속 및 배관 계통">
             <label className="block">

@@ -46,7 +46,7 @@ export function drainSize(dfu: number, sys: DrainSystem) {
 
 export interface Inputs {
   totalFloors: number; startFloor: number; floorHeight: number; unitsPerFloor: number;
-  fu: number; dfu: number; soilDfu: number; maxPressure: number; maxVelocity: number; drain: DrainSystem;
+  fu: number; dfu: number; soilDfu: number; zoneFloors?: number[]; maxPressure: number; maxVelocity: number; drain: DrainSystem;
 }
 export interface Zone { idx: number; name: string; top: number; bottom: number; floors: number; maxPressure: number; maxSize: number; maxFlow: number }
 export interface FloorRow { floor: number; zone: number; zoneName: string; pressure: number; cumFU: number; flow: number; supply: number; cumDFU: number; drain: number; cumSoil: number; soilSize: number; cumWaste: number; wasteSize: number; isZoneBottom: boolean }
@@ -57,20 +57,36 @@ export function zoneNames(n: number) {
   return Array.from({ length: n }, (_, i) => i === 0 ? "고층부 존" : i === n - 1 ? "저층부 존" : n === 3 ? "중층부 존" : `중층부 ${i}존`);
 }
 
+export function autoZoneFloors(typical: number, count: number) {
+  if (!count) return [];
+  const base = Math.floor(typical / count), extra = typical % count;
+  return Array.from({ length: count }, (_, z) => base + (z < extra ? 1 : 0));
+}
+
+/** Manual counts (top→bottom) are used when valid; the last zone absorbs any change in building height. */
+export function resolveZoneFloors(typical: number, autoCount: number, manual?: number[]) {
+  if (!manual || manual.length === 0 || typical === 0) return autoZoneFloors(typical, autoCount);
+  const out = manual.map((n) => Math.max(1, Math.round(n)));
+  const diff = typical - out.reduce((a, b) => a + b, 0);
+  out[out.length - 1] = (out[out.length - 1] ?? 0) + diff;
+  if ((out[out.length - 1] ?? 0) < 1 || out.length > typical) return autoZoneFloors(typical, autoCount);
+  return out;
+}
+
 export function compute(i: Inputs) {
   const typical = Math.max(0, i.totalFloors - i.startFloor + 1);
   const perFloor = i.floorHeight * PRESSURE_PER_M;
   const unsplit = typical * perFloor;
   const perZoneMax = Math.max(1, Math.floor(i.maxPressure / perFloor));
-  const zoneCount = typical === 0 ? 0 : Math.ceil(typical / perZoneMax);
+  const autoCount = typical === 0 ? 0 : Math.ceil(typical / perZoneMax);
+  const counts = resolveZoneFloors(typical, autoCount, i.zoneFloors);
+  const zoneCount = counts.length;
   const names = zoneNames(zoneCount);
   const zones: Zone[] = [];
   const rows: FloorRow[] = [];
   let top = i.totalFloors, cumDFU = 0, cumSoil = 0;
-  const base = zoneCount ? Math.floor(typical / zoneCount) : 0;
-  const extra = zoneCount ? typical % zoneCount : 0;
   for (let z = 0; z < zoneCount; z++) {
-    const n = base + (z < extra ? 1 : 0);
+    const n = counts[z] ?? 0;
     const bottom = top - n + 1;
     let cumFU = 0;
     for (let f = top; f >= bottom; f--) {
@@ -87,7 +103,7 @@ export function compute(i: Inputs) {
     top = bottom - 1;
   }
   const maxZone = zones.reduce<Zone | undefined>((a, b) => (!a || b.maxFlow > a.maxFlow ? b : a), undefined);
-  return { typical, perFloor, unsplit, perZoneMax, zoneCount, zones, rows, totalUnits: typical * i.unitsPerFloor,
+  return { typical, perFloor, unsplit, perZoneMax, autoCount, zoneCount, zones, rows, totalUnits: typical * i.unitsPerFloor,
     totalDFU: cumDFU, maxSupply: maxZone?.maxSize ?? 0, maxFlow: maxZone?.maxFlow ?? 0, maxDrain: rows[rows.length - 1]?.drain ?? 0,
     totalSoil: cumSoil, totalWaste: cumDFU - cumSoil, maxSoil: rows[rows.length - 1]?.soilSize ?? 0, maxWaste: rows[rows.length - 1]?.wasteSize ?? 0 };
 }

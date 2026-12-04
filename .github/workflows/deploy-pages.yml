@@ -46,6 +46,10 @@ jobs:
         run: touch dist-pages/.nojekyll
 
       - uses: actions/configure-pages@v5
+        with:
+          # Pages를 아직 한 번도 배포하지 않은 저장소에서도 첫 실행이 성공하도록
+          # 사이트가 없으면 이 단계에서 직접 활성화한다.
+          enablement: true
 
       - uses: actions/upload-pages-artifact@v3
         with:

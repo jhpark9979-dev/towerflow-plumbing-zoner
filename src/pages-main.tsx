@@ -11,6 +11,11 @@ import { routeTree } from "./routeTree.gen";
 // Vite's base ("/repo-name/" on a Pages project site) doubles as the router basepath.
 const basepath = import.meta.env.BASE_URL.replace(/\/$/, "");
 
+// The root route's shellComponent renders <html>/<body> for server rendering. Mounted inside
+// #root that nests <html> in a <div>, and React's event lookup loops forever on every click,
+// freezing all inputs. pages/index.html already supplies the document, so drop the shell here.
+(routeTree.options as { shellComponent?: unknown }).shellComponent = undefined;
+
 const queryClient = new QueryClient();
 const router = createRouter({
   routeTree,

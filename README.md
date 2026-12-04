@@ -1,14 +1,124 @@
-# Welcome to your Lovable project
+# Towerflow Plumbing Zoner
+
+한국 건축기계설비 설계기준(KDS 31 30)을 적용한 '고층 공동주택 급수 조닝(Zoning) 및 오·배수 배관 구경 자동 산정 대시보드' 웹 애플리케이션을 React, Tailwind CSS, Lucide Icons를 사용하여 단일 페이지 대시보드로 구현해줘.
+
+[1. 전체 디자인 및 레이아웃]
+
+- 컬러 테마: 엔지니어링 CAD/BIM 툴 느낌의 다크 네이비(#0F2537) 헤더 및 사이드바 + 깔끔한 화이트/슬레이트 그레이(#F8FAFC) 메인 대시보드 UI. 강조 색상은 틸(#0D9488)과 로열 블루(#1E40AF) 사용.
+
+- 좌측 고정 입력 패널(너비 약 320px) + 우측 실시간 결과 대시보드(상단 KPI 카드 4개, 중단 시각화 차트 2종, 하단 층별 상세 테이블) 구조로 배치해줘.
+
+- 모든 입력값 변경 시 별도 새로고침 없이 실시간으로 계산 결과와 차트가 즉시 업데이트되어야 해.
+
+[2. 좌측 입력 패널 (설계 조건 설정)]
+
+다음 입력 컨트롤과 기본값을 제공해줘:
+
+1) 건물 규모 설정:
+
+   - 총 지상 층수: 숫자 입력 (기본값: 29)
+
+   - 기준층 시작 층: 숫자 입력 (기본값: 4, 1~3층은 로비/부대시설로 제외)
+
+   - 평균 층고(m): 숫자 입력 (기본값: 2.9, step: 0.1)
+
+   - 기준층당 세대수: 숫자 입력 (기본값: 11)
+
+2) 세대 평형 및 위생기구 설정:
+
+   - 전용면적 타입 선택 버튼/드롭다운: '59㎡ 타입' (기본값) / '84㎡ 타입'
+
+   - 세대당 위생기구 수량 커스텀 조정(± 버튼 또는 숫자 입력) 및 자동 FU 계산:
+
+     * 59㎡ 기본 구성: 양변기 2, 세면기 2, 샤워부스 1, 주방싱크 1, 세탁기 1 → 급수 10 FU / 배수 12 DFU
+
+     * 84㎡ 기본 구성: 양변기 2, 세면기 2, 욕조 1, 샤워부스 1, 주방싱크 1, 세탁기 1 → 급수 12 FU / 배수 15 DFU
+
+3) 수압·유속 및 배관 계통 설정:
+
+   - 급수 조닝 허용 최대 수압(MPa) 슬라이더: 범위 0.30 ~ 0.60 MPa (기본값: 0.45 MPa)
+
+   - 급수관 설계 허용 최대 유속(m/s) 슬라이더: 범위 1.2 ~ 2.5 m/s (기본값: 1.8 m/s)
+
+   - 급수 배관 재질 선택: 스테인리스관(STS304), 동관, PB관
+
+   - 배수 시스템 방식 선택: '단관식 배수' vs '2관식 분리 배수'
+
+- 하단에 '기본값 초기화' 버튼 배치.
+
+[3. 핵심 공학 연산 알고리즘 (JavaScript 로직)]
+
+1) 정수두 기반 급수 조닝 자동 분할:
+
+   - 기준층 총 개수 = 총 지상 층수 - 기준층 시작 층 + 1 (예: 29 - 4 + 1 = 26개 층)
+
+   - 1개 층당 정수두 압력(MPa) = 평균 층고 × 0.0098
+
+   - 단일 계통 미분할 시 최대 수압 = 기준층 총 개수 × 1개 층당 정수두 압력 (예: 26 × 2.9 × 0.0098 ≈ 0.74 MPa)
+
+   - 1개 존당 최대 허용 층수 = Math.floor(허용 최대 수압 / (평균 층고 × 0.0098))
+
+   - 필요한 최소 존 개수 = Math.ceil(기준층 총 개수 / 1개 존당 최대 허용 층수)
+
+   - 기준층 전체를 필요한 존 개수만큼 균등하게 분할하여 위에서부터 '고층부 존', ('중층부 존' - 3개 이상일 때), '저층부 존'으로 자동 배정해줘. (예: 29층·0.45MPa 기준 고층부 17~29층 13개 층 / 저층부 4~16층 13개 층)
+
+2) 층별 부하단위(FU) 누적 연산:
+
+   - 급수 부하(FU): 각 급수 조닝의 최상층부터 해당 조닝의 최하층까지 내려오면서 세대별 급수 FU를 누적 합산 (다음 존으로 넘어가면 누적 FU 리셋 후 다시 합산).
+
+   - 배수 부하(DFU): 조닝 구분 없이 건물 최상층부터 기준층 최하층까지 전체 세대의 배수 DFU를 연속 누적 합산.
+
+3) 동시사용유량(LPM) 환산 (Hunter 곡선 근사식):
+
+   - 누적 FU로부터 설계 유량 계산: Q(LPM) = Math.round(13.5 * Math.pow(누적FU, 0.54))
+
+   (예: 110 FU → 약 170 LPM, 1,430 FU → 약 683 LPM)
+
+4) KS 표준 배관 구경(A) 매칭:
+
+   - 연속방정식 D_min(mm) = Math.sqrt((4 * (Q / 60000)) / (Math.PI * 허용최대유속)) * 1000
+
+   - KS 표준 호칭경 배열 [15, 20, 25, 32, 40, 50, 65, 80, 100, 125, 150] 중에서 D_min 이상인 최소 규격을 급수 입상관경으로 선정.
+
+   - 배수 입상관경은 누적 DFU 및 단관식/2관식 선택에 따라 KS 표준 규격(75A, 100A, 125A, 150A) 중 적정 규격 자동 매칭.
+
+[4. 우측 대시보드 출력 화면 구성]
+
+1) 상단 KPI 요약 카드 (4열 그리드):
+
+   - 카드 1: 총 적용 세대수 (예: 286 세대 / 기준층 26개 층)
+
+   - 카드 2: 급수 조닝 분할 결과 (예: 2개 존 분할 / 고층 17~29F, 저층 4~16F)
+
+   - 카드 3: 최대 급수 입상관경 (예: 100A / 최대 유량 683 LPM)
+
+   - 카드 4: 최대 배수 입상관경 (예: 125A / 총 배수부하 3,432 DFU)
+
+2) 중단 시각화 영역 (2열 그리드):
+
+   - 좌측 차트: '수직 급수 조닝 계통도 다이어그램' (SVG 또는 커스텀 건물 입면 블록 UI). 최상층부터 최하층까지 층 블록을 쌓아 보여주고, 조닝이 분리되는 경계층에 점선과 '조닝 분리 경계 (감압/계통분리)' 배지를 표시하며, 각 존의 색상 구분과 구간별 관경 변화(예: 50A → 80A → 100A)를 직관적으로 시각화해줘.
+
+   - 우측 차트: '조닝 분할 전·후 최대 수압 비교 차트'. 단일 계통 미분할 시 최대 수압(빨간색 바, 허용 수압 초과 경고 배지)과 분할 후 각 존의 최대 수압(블루/틸 바, 안전 기준 충족 배지) 및 허용 한계선(0.45 MPa)을 비교하는 가로 막대 그래프.
+
+3) 하단 층별 산출 데이터 테이블:
+
+   - 테이블 헤더 우측에 'CSV 다운로드' 버튼 배치 (클릭 시 한글 깨짐 방지를 위해 UTF-8 BOM을 포함하여 전체 층별 산출표 CSV 파일 다운로드).
+
+   - 테이블 컬럼: 층별(최상층 → 기준층 최하층 역순 정렬) | 급수 조닝 구분(컬러 배지) | 존 내 수두압(MPa) | 누적 급수 부하(FU) | 설계 유량(LPM) | 급수 입상관경(A) | 배수 입상관경(A).
+
+   - 각 급수 조닝의 최하단 층(최대 관경 및 최대 수압 지점) 행은 은은한 배경색으로 강조 표시해줘.
 
 This project was built with [Lovable](https://lovable.dev).
 
+**Live app**: https://towerflow-plumbing-zoner.lovable.app
+
 ## Build with Lovable
 
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
+Continue developing this project in the [Lovable editor](https://lovable.dev/projects/d5e114bc-861e-5d61-932d-79320d896e62).
 
 - **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
+- **Stay in sync**: every change made in Lovable is committed straight to this repository.
+- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
 
 ## Development
 
@@ -20,10 +130,3 @@ cd <repository-name>
 npm i
 npm run dev
 ```
-
-## Built with
-
-- TanStack Start
-- TypeScript
-- React
-- Tailwind CSS

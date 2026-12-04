@@ -33,3 +33,4 @@ use the editor.
 - All engineering calculations (zoning, FU/DFU, Hunter flow, KS pipe sizing) live as pure functions in src/lib/plumbing.ts with tests in src/test/plumbing.test.ts — keeps the UI thin and the formulas verifiable.
 - Drain stack sizing uses project-defined DFU limits per system (single/dual) in DRAIN_LIMITS — adjust there, not in the UI.
 - Manual zoning is stored as floor counts per zone (top→bottom); resolveZoneFloors lets the last zone absorb building-height changes and falls back to auto when invalid.
+- GitHub Pages is a separate browser-only build (vite.pages.config.ts + pages/index.html + src/pages-main.tsx → dist-pages), deployed by .github/workflows/deploy-pages.yml with BASE_PATH=/<repo>/ — keeps the Lovable build untouched and needs no server.

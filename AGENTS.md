@@ -34,3 +34,4 @@ use the editor.
 - Drain stack sizing uses project-defined DFU limits per system (single/dual) in DRAIN_LIMITS — adjust there, not in the UI.
 - Manual zoning is stored as floor counts per zone (top→bottom); resolveZoneFloors lets the last zone absorb building-height changes and falls back to auto when invalid.
 - GitHub Pages is a separate browser-only build (vite.pages.config.ts + pages/index.html + src/pages-main.tsx → dist-pages), deployed by .github/workflows/deploy-pages.yml with BASE_PATH=/<repo>/ — keeps the Lovable build untouched and needs no server.
+- The Pages HTML shell keeps an accessible loading status until router.load() completes, with critical styles in public/pages-loading.css and nonblocking external font styles — avoids a blank first paint without changing the Lovable entry.

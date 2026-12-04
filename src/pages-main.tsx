@@ -27,5 +27,12 @@ declare module "@tanstack/react-router" {
 
 const rootElement = document.getElementById("root");
 if (rootElement) {
-  createRoot(rootElement).render(<RouterProvider router={router} />);
+  // Keep the HTML loading screen visible until the initial route is ready.
+  router.load().then(() => {
+    createRoot(rootElement).render(<RouterProvider router={router} />);
+  }).catch(() => {
+    const status = rootElement.querySelector(".pages-loading p");
+    if (status) status.textContent = "화면을 불러오지 못했습니다. 새로고침해 주세요.";
+    rootElement.querySelector(".pages-loading-spinner")?.remove();
+  });
 }

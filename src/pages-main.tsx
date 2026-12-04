@@ -1,0 +1,31 @@
+// Browser-only entry for the GitHub Pages (static) build.
+// The Lovable preview keeps using src/start.ts + src/server.ts; this file mounts the
+// same route tree in the browser without any server.
+import { QueryClient } from "@tanstack/react-query";
+import { RouterProvider, createRouter } from "@tanstack/react-router";
+import { createRoot } from "react-dom/client";
+
+import "./styles.css";
+import { routeTree } from "./routeTree.gen";
+
+// Vite's base ("/repo-name/" on a Pages project site) doubles as the router basepath.
+const basepath = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+const queryClient = new QueryClient();
+const router = createRouter({
+  routeTree,
+  context: { queryClient },
+  scrollRestoration: true,
+  ...(basepath ? { basepath } : {}),
+});
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: typeof router;
+  }
+}
+
+const rootElement = document.getElementById("root");
+if (rootElement) {
+  createRoot(rootElement).render(<RouterProvider router={router} />);
+}
